@@ -14,11 +14,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 
+import android.media.AudioRecordingConfiguration
+import android.media.AudioManager.AudioRecordingCallback
+import android.media.MediaRecorder
+
 data class ActiveAudioState(
     val inputDevices: List<AudioDeviceInfo> = emptyList(),
     val outputDevices: List<AudioDeviceInfo> = emptyList(),
     val activeCommunicationDevice: AudioDeviceInfo? = null,
-    val activeMediaDevices: List<AudioDeviceInfo> = emptyList()
+    val activeMediaDevices: List<AudioDeviceInfo> = emptyList(),
+    val activeRecordingDevices: List<AudioDeviceInfo> = emptyList()
 )
 
 class ActiveAudioDeviceManager(
@@ -39,18 +44,28 @@ class ActiveAudioDeviceManager(
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .build()
 
-            val activeMedia = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val activeMediaAttributes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 audioManager.getAudioDevicesForAttributes(mediaAttributes)
             } else {
                 emptyList()
             }
+
+            // Map AudioDeviceAttributes to AudioDeviceInfo based on type and address
+            val activeMedia = outputDevices.filter { outputDevice ->
+                activeMediaAttributes.any { attr ->
+                    attr.type == outputDevice.type && attr.address == outputDevice.address
+                }
+            }
+
+            val activeRecording = audioManager.activeRecordingConfigurations.map { it.audioDevice }
 
             trySend(
                 ActiveAudioState(
                     inputDevices = inputDevices,
                     outputDevices = outputDevices,
                     activeCommunicationDevice = activeCommDevice,
-                    activeMediaDevices = activeMedia
+                    activeMediaDevices = activeMedia,
+                    activeRecordingDevices = activeRecording
                 )
             )
         }
@@ -69,8 +84,15 @@ class ActiveAudioDeviceManager(
             sendCurrentState()
         }
 
+        val recordingCallback = object : AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>?) {
+                sendCurrentState()
+            }
+        }
+
         audioManager.registerAudioDeviceCallback(deviceCallback, null)
         audioManager.addOnCommunicationDeviceChangedListener(context.mainExecutor, communicationDeviceListener)
+        audioManager.registerAudioRecordingCallback(recordingCallback, null)
 
         // Initial state send
         sendCurrentState()
@@ -78,6 +100,7 @@ class ActiveAudioDeviceManager(
         awaitClose {
             audioManager.unregisterAudioDeviceCallback(deviceCallback)
             audioManager.removeOnCommunicationDeviceChangedListener(communicationDeviceListener)
+            audioManager.unregisterAudioRecordingCallback(recordingCallback)
         }
     }.flowOn(dispatchers.io)
 }

@@ -33,23 +33,48 @@ class DeviceListViewModel(
             if (granted) {
                 activeAudioDeviceManager.observeAudioState()
                     .map { state ->
+                val activeCommDeviceAddress = state.activeCommunicationDevice?.address
+                val activeCommDeviceType = state.activeCommunicationDevice?.type
+
+                val activeMediaDeviceAddresses = state.activeMediaDevices.map { it.address }
+                val activeMediaDeviceTypes = state.activeMediaDevices.map { it.type }
+
+                val activeRecordingDeviceIds = state.activeRecordingDevices.map { it.id }
+
                 val inputs = state.inputDevices.map { device ->
+                    val isCommActive = (device.address.isNotEmpty() && device.address == activeCommDeviceAddress) ||
+                                       (device.address.isEmpty() && device.type == activeCommDeviceType) ||
+                                       (device.id in activeRecordingDeviceIds) // Also check active recording
+                    val isMediaActive = (device.address.isNotEmpty() && device.address in activeMediaDeviceAddresses) ||
+                                        (device.address.isEmpty() && device.type in activeMediaDeviceTypes)
+
+                    val rawDeviceName = device.productName?.toString() ?: "Unknown Device"
+                    val typeName = getDeviceTypeName(device.type)
+                    val deviceName = if (rawDeviceName == Build.MODEL) typeName else "$rawDeviceName ($typeName)"
+
                     AudioDeviceUiModel(
                         id = device.id,
-                        name = device.productName?.toString() ?: "Unknown Device",
+                        name = deviceName,
                         type = device.type,
-                        isCallActive = device.id == state.activeCommunicationDevice?.id,
-                        isMediaActive = state.activeMediaDevices.any { it.id == device.id }
+                        isCallActive = isCommActive,
+                        isMediaActive = isMediaActive
                     )
                 }.toImmutableList()
 
                 val outputs = state.outputDevices.map { device ->
+                    val isCommActive = device.id == state.activeCommunicationDevice?.id
+                    val isMediaActive = state.activeMediaDevices.any { it.id == device.id }
+
+                    val rawDeviceName = device.productName?.toString() ?: "Unknown Device"
+                    val typeName = getDeviceTypeName(device.type)
+                    val deviceName = if (rawDeviceName == Build.MODEL) typeName else "$rawDeviceName ($typeName)"
+
                     AudioDeviceUiModel(
                         id = device.id,
-                        name = device.productName?.toString() ?: "Unknown Device",
+                        name = deviceName,
                         type = device.type,
-                        isCallActive = device.id == state.activeCommunicationDevice?.id,
-                        isMediaActive = state.activeMediaDevices.any { it.id == device.id }
+                        isCallActive = isCommActive,
+                        isMediaActive = isMediaActive
                     )
                 }.toImmutableList()
 
